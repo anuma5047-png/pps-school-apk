@@ -1,16 +1,13 @@
 name: Build Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout repository
@@ -19,34 +16,100 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
+          cache: "npm"
 
-      - name: Install Capacitor dependencies
-        run: |
-          npm install --no-audit --no-fund
-          npm install --no-save @capacitor/core@6.2.4 @capacitor/cli@6.2.4 @capacitor/android@6.2.4 --legacy-peer-deps
-
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
       - name: Add Android platform if missing
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          npx cap sync android
+
+      - name: Sync web assets to Android
+        run: npx cap sync android
+
+      - name: Ensure CAMERA permission in AndroidManifest.xml
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          text = p.read_text(encoding="utf-8")
+          perms = [
+              '<uses-permission android:name="android.permission.CAMERA" />',
+              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+              '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />',
+          ]
+          for perm in perms:
+              name = perm.split('android:name="')[1].split('"')[0] if 'android:name="' in perm else perm
+              if name not in text:
+                  text = text.replace("<manifest", "<manifest", 1)
+                  if "<application" in text:
+                      text = text.replace("<application", perm + "\n    <application", 1)
+          p.write_text(text, encoding="utf-8")
+          PY
+          fi
+
+      - name: Grant WebView camera permission in MainActivity
+        run: |
+          JAVA_MAIN="android/app/src/main/java"
+          MAIN_FILE=$(find "$JAVA_MAIN" -name "MainActivity.java" -o -name "MainActivity.kt" | head -n 1 || true)
+          if [ -n "$MAIN_FILE" ]; then
+            python3 - <<PY
+          from pathlib import Path
+          p = Path("$MAIN_FILE")
+          src = p.read_text(encoding="utf-8")
+          if p.suffix == ".java" and "onPermissionRequest" not in src:
+              if "import android.os.Bundle;" in src and "import android.webkit.PermissionRequest;" not in src:
+                  src = src.replace(
+                      "import android.os.Bundle;",
+                      "import android.os.Bundle;\nimport android.webkit.PermissionRequest;\nimport com.getcapacitor.BridgeWebChromeClient;\nimport android.webkit.WebView;",
+                      1,
+                  )
+              hook = """
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+                super.onCreate(savedInstanceState);
+                this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+                    @Override
+                    public void onPermissionRequest(final PermissionRequest request) {
+                        runOnUiThread(() -> request.grant(request.getResources()));
+                    }
+                });
+            }
+          """
+              if "public class MainActivity extends BridgeActivity {" in src:
+                  src = src.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {" + hook, 1)
+              p.write_text(src, encoding="utf-8")
+          PY
+          fi
 
       - name: Build Debug APK
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: pps-school-debug-apk
