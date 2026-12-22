@@ -1,3 +1,17 @@
+Execution failed for task ':capacitor-android:compileDebugJavaWithJavac'.
+> error: invalid source release: 21
+```[cite: 10]
+
+### Kyun aaya yeh error?
+Ab jo `@capacitor/android` ka version install ho raha hai, woh **Java 21** (`sourceCompatibility = 21`) mang raha hai, jabke workflow mein **Java 17** set hai[cite: 10].
+
+### Sabse seedha fix
+`Setup Java` mein `java-version` ko `"17"` se badal kar **`"21"`** kar dein (aur `GRADLE_USER_HOME` + `minSdkVersion` + Gradle 8.7 pehle ki tarah rakhein).
+
+### Mukammal naya `.github/workflows/build-apk.yml`
+Purana hata kar yeh paste karein:
+
+```yaml
 name: Build Android APK
 
 on:
@@ -22,7 +36,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
       - name: Set Android SDK environment
         run: |
@@ -119,7 +133,7 @@ jobs:
           PY
           fi
 
-      - name: Upgrade Gradle wrapper for Java 17 ASM compatibility
+      - name: Upgrade Gradle wrapper for compatibility
         run: |
           WRAPPER="android/gradle/wrapper/gradle-wrapper.properties"
           if [ -f "$WRAPPER" ]; then
