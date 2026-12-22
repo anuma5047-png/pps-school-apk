@@ -107,11 +107,12 @@ jobs:
           fi
 
       - name: Build Debug APK
+        env:
+          GRADLE_USER_HOME: /tmp/gradle-home
         run: |
-          rm -rf "$HOME/.gradle/caches" android/.gradle
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --max-workers=1
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
