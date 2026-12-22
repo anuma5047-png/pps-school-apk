@@ -49,6 +49,19 @@ jobs:
       - name: Sync web assets to Android
         run: npx cap sync android
 
+      - name: Ensure minSdkVersion is at least 23
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for rel in ["android/variables.gradle", "android/app/build.gradle"]:
+              p = Path(rel)
+              if p.exists():
+                  txt = p.read_text(encoding="utf-8")
+                  txt = re.sub(r"(minSdkVersion\s*[=:]?\s*)(1\d|2[0-2])\b", r"\g<1>23", txt)
+                  p.write_text(txt, encoding="utf-8")
+          PY
+
       - name: Ensure CAMERA permission in AndroidManifest.xml
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
